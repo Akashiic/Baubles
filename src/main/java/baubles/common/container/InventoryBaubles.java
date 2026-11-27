@@ -28,9 +28,14 @@ public class InventoryBaubles implements IInventory {
     private Container eventHandler;
     public WeakReference<EntityPlayer> player;
     public boolean blockEvents = false;
+    /**
+     * Last state sent to clients per slot, used by {@link #detectAndSyncChanges()}.
+     */
+    private final ItemStack[] syncedStacks;
 
     public InventoryBaubles(EntityPlayer player) {
         stackList = new ItemStack[BaubleExpandedSlots.slotsCurrentlyUsed()];
+        syncedStacks = new ItemStack[stackList.length];
         this.player = new WeakReference<>(player);
     }
 
@@ -293,10 +298,26 @@ public class InventoryBaubles implements IInventory {
         }
     }
 
+    /**
+     * Sends every slot whose stack changed since it was last synced, including NBT-only changes made by
+     * worn items (charges, cooldowns, levels...). Mirrors vanilla {@code Container#detectAndSendChanges}.
+     * Called once per tick on the server.
+     */
+    public void detectAndSyncChanges() {
+        for (int slot = 0; slot < stackList.length; slot++) {
+            if (!ItemStack.areItemStacksEqual(stackList[slot], syncedStacks[slot])) {
+                syncSlotToClients(slot);
+            }
+        }
+    }
+
     public void syncSlotToClients(int slot) {
         try {
             final EntityPlayer entityPlayer = this.player.get();
             if (entityPlayer instanceof EntityPlayerMP playerMP && !entityPlayer.worldObj.isRemote) {
+                if (slot >= 0 && slot < syncedStacks.length) {
+                    syncedStacks[slot] = ItemStack.copyItemStack(stackList[slot]);
+                }
                 PacketHandler.sendToTracking(new PacketSyncBauble(playerMP, slot), playerMP, true);
             }
         } catch (Exception e) {

@@ -37,6 +37,11 @@ public class EventHandlerEntity {
 				}
 			}
 
+			// Worn items may change their own NBT while ticking; keep clients up to date.
+			if (!player.worldObj.isRemote) {
+				baubles.detectAndSyncChanges();
+			}
+
 		}
 
 	}
