@@ -24,6 +24,7 @@ public class EventHandlerNetwork {
 			// Apply all baubles
             InventoryBaubles baubles = PlayerHandler.getPlayerBaubles(event.player);
             baubles.returnDisplacedStacks(event.player);
+            baubles.returnItemsInHiddenSlots();
             PacketHandler.INSTANCE.sendTo(new PacketSyncAllBauble(event.player), ((EntityPlayerMP) event.player));
 			for (int i = 0; i < baubles.getSizeInventory(); i++) {
 				ItemStack stack = baubles.getStackInSlot(i);

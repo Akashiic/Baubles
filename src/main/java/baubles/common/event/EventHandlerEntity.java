@@ -14,6 +14,7 @@ import baubles.common.network.PacketSyncAllBauble;
 import cpw.mods.fml.common.eventhandler.SubscribeEvent;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.entity.player.EntityPlayerMP;
+import net.minecraft.item.ItemStack;
 import net.minecraftforge.event.entity.player.PlayerDropsEvent;
 import net.minecraftforge.event.entity.player.PlayerEvent;
 import net.minecraftforge.event.world.WorldEvent;
@@ -30,10 +31,13 @@ public class EventHandlerEntity {
 		if (event.entity instanceof EntityPlayer player) {
 			InventoryBaubles baubles = PlayerHandler.getPlayerBaubles(player);
 			for (int a = 0; a < baubles.getSizeInventory(); a++) {
-				if (baubles.getStackInSlot(a) != null
-						&& baubles.getStackInSlot(a).getItem() instanceof IBauble) {
-					((IBauble) baubles.getStackInSlot(a).getItem()).onWornTick(
-							baubles.getStackInSlot(a), player);
+				ItemStack stack = baubles.getStackInSlot(a);
+				if (stack != null && stack.getItem() instanceof IBauble bauble) {
+					bauble.onWornTick(stack, player);
+					// A bauble that broke or used itself up must not stay equipped as an empty stack.
+					if (stack.stackSize <= 0 && !player.worldObj.isRemote && baubles.getStackInSlot(a) == stack) {
+						baubles.setInventorySlotContents(a, null);
+					}
 				}
 			}
 
@@ -75,7 +79,7 @@ public class EventHandlerEntity {
 		backupFile = getPlayerFile(fileExtensionBackup, directory, player.getCommandSenderName());
 
 		// look for uuid files when normal file missing
-		if (!mainFile.exists()) {
+		if (!mainFile.exists() && player.getGameProfile().getId() != null) {
 			File filep = getPlayerFile(fileExtension, directory, player.getGameProfile().getId().toString());
 			if (filep.exists()) {
 				try {
@@ -84,7 +88,9 @@ public class EventHandlerEntity {
 					filep.delete();
 					File fb = getPlayerFile(fileExtensionBackup, directory, player.getGameProfile().getId().toString());
 					if (fb.exists()) fb.delete();
-				} catch (IOException e) {}
+				} catch (IOException e) {
+					Baubles.log.error("Could not convert UUID Baubles savefile for " + player.getCommandSenderName(), e);
+				}
 			}
 		}
 

@@ -13,7 +13,8 @@ public class BaubleExpandedSlots {
 	//The total number of slots that can be added.
 	//Please keep in mind that increases to this limit are possible with minimal changes.
 	public static final int slotLimit = 20;
-	public static final int maxSlotIdBytes = ByteBufUtils.varIntByteCount(slotLimit);
+	//Slots are no longer limited to slotLimit, so ids may use the full varint length.
+	public static final int maxSlotIdBytes = ByteBufUtils.varIntByteCount(-1);
     //The type used in place of null.
     public static final String invalidType = "";
 

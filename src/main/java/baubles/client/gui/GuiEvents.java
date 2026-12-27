@@ -29,7 +29,8 @@ public class GuiEvents {
         int guiLeft = (event.gui.width - xSize) / 2;
         int guiTop = (event.gui.height - ySize) / 2;
 
-        if (!event.gui.mc.thePlayer.getActivePotionEffects().isEmpty() && isNeiHidden()) {
+        // Only the vanilla inventory moves aside for potion effects, the baubles inventory stays centered.
+        if (event.gui instanceof GuiInventory && !event.gui.mc.thePlayer.getActivePotionEffects().isEmpty() && isNeiHidden()) {
             guiLeft = 160 + (event.gui.width - xSize - 200) / 2;
         }
 

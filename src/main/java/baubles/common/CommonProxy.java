@@ -5,6 +5,7 @@ import baubles.common.container.ContainerPlayerExpanded;
 import baubles.common.event.KeyHandler;
 import cpw.mods.fml.common.network.IGuiHandler;
 import net.minecraft.entity.player.EntityPlayer;
+import net.minecraft.item.Item;
 import net.minecraft.world.World;
 
 
@@ -35,5 +36,7 @@ public class CommonProxy implements IGuiHandler {
 
 
 	public void registerKeyBindings() {}
+
+	public void hideFromItemList(Item item) {}
 
 }
