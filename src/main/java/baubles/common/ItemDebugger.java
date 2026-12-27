@@ -19,9 +19,7 @@ public class ItemDebugger extends BaubleItemBase {
 	public ItemDebugger() {
 		super();
 		this.setHasSubtypes(true);
-        if (BaublesConfig.hideDebugItem){
-		    setCreativeTab(null);
-        }
+		setCreativeTab(null);
 	}
 
 	@SideOnly(Side.CLIENT)
@@ -41,7 +39,7 @@ public class ItemDebugger extends BaubleItemBase {
     @SuppressWarnings({"unchecked", "rawtypes"})
 	@Override
 	public void getSubItems(Item item, CreativeTabs tab, List list) {
-		for(int i = 0; i < icons.length; i++) {
+		for(int i = 0; i < BaubleExpandedSlots.getCurrentlyRegisteredTypes().size(); i++) {
 			list.add(new ItemStack(this, 1, i));
 		}
 	}
@@ -50,7 +48,7 @@ public class ItemDebugger extends BaubleItemBase {
 	public String[] getBaubleTypes(ItemStack itemStack) {
 	  String type;
 	  int meta = itemStack.getItemDamage();
-	  if(meta <= 0 || meta > icons.length) {
+	  if(meta <= 0 || meta >= BaubleExpandedSlots.getCurrentlyRegisteredTypes().size()) {
 		 type = BaubleExpandedSlots.unknownType;
 	  } else {
 		 type = BaubleExpandedSlots.getCurrentlyRegisteredTypes().get(meta);

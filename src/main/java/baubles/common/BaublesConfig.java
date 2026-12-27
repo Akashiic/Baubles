@@ -146,7 +146,8 @@ public class BaublesConfig {
     }
 
     public static boolean canTypeFitSlot(String itemType, String slotType) {
-        if (itemType == null || slotType == null) {
+        // Unused slots are normally hidden, anything placed in one would be out of reach.
+        if (itemType == null || slotType == null || slotType.equals(BaubleExpandedSlots.unknownType)) {
             return false;
         }
         if (itemType.equals(BaubleExpandedSlots.universalType) || itemType.equals(slotType)) {

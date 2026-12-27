@@ -4,8 +4,6 @@ import java.io.File;
 
 import baubles.Tags;
 import baubles.common.lib.PlayerHandler;
-import codechicken.nei.api.API;
-import cpw.mods.fml.common.Loader;
 import cpw.mods.fml.common.event.FMLServerStoppedEvent;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
@@ -21,6 +19,7 @@ import cpw.mods.fml.common.event.FMLInitializationEvent;
 import cpw.mods.fml.common.event.FMLPreInitializationEvent;
 import cpw.mods.fml.common.network.NetworkRegistry;
 import cpw.mods.fml.common.registry.GameRegistry;
+import net.minecraft.creativetab.CreativeTabs;
 import net.minecraft.item.Item;
 import net.minecraft.launchwrapper.Launch;
 import net.minecraftforge.common.MinecraftForge;
@@ -72,8 +71,11 @@ public class Baubles {
         NetworkRegistry.INSTANCE.registerGuiHandler(instance, proxy);
           proxy.registerKeyBindings();
           GameRegistry.registerItem(itemDebugger, "bauble_slot_debug_tool", Baubles.MODID);
-          if (BaublesConfig.hideDebugItem && Loader.isModLoaded("NotEnoughItems")){
-              API.hideItem("bauble_slot_debug_tool");
+          // The item is constructed before the config is loaded, so its creative tab is decided here.
+          if (BaublesConfig.hideDebugItem) {
+              proxy.hideFromItemList(itemDebugger);
+          } else {
+              itemDebugger.setCreativeTab(CreativeTabs.tabTools);
           }
     }
 

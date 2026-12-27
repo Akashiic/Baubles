@@ -8,10 +8,14 @@ import baubles.common.CommonProxy;
 import baubles.common.event.KeyHandler;
 import cpw.mods.fml.client.FMLClientHandler;
 import cpw.mods.fml.common.FMLCommonHandler;
+import cpw.mods.fml.common.Loader;
 import net.minecraft.client.multiplayer.WorldClient;
 import net.minecraft.entity.player.EntityPlayer;
+import net.minecraft.item.Item;
+import net.minecraft.item.ItemStack;
 import net.minecraft.world.World;
 import net.minecraftforge.common.MinecraftForge;
+import net.minecraftforge.oredict.OreDictionary;
 
 public class ClientProxy extends CommonProxy {
 	
@@ -35,6 +39,13 @@ public class ClientProxy extends CommonProxy {
 		return null;
 	}
 				
+	@Override
+	public void hideFromItemList(Item item) {
+		if (Loader.isModLoaded("NotEnoughItems")) {
+			NEICompat.hideItem(new ItemStack(item, 1, OreDictionary.WILDCARD_VALUE));
+		}
+	}
+
 	@Override
 	public World getClientWorld() {
 		return FMLClientHandler.instance().getClient().theWorld;

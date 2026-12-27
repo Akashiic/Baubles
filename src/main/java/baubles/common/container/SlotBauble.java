@@ -7,12 +7,12 @@ import baubles.api.expanded.IBaubleExpanded;
 import baubles.common.Baubles;
 import baubles.common.BaublesConfig;
 import baubles.common.ItemDebugger;
+import baubles.common.lib.BaubleTypeHelper;
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.inventory.IInventory;
 import net.minecraft.inventory.Slot;
-import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
 import net.minecraft.util.IIcon;
 
@@ -45,30 +45,11 @@ public class SlotBauble extends Slot {
      */
     @Override
     public boolean isItemValid(ItemStack stack) {
-    	if (stack == null) {
-			return false;
-		}
-
-		Item item = stack.getItem();
-		if(!(item instanceof IBauble) || !((IBauble)item).canEquip(stack, ((InventoryBaubles)inventory).player.get())) {
-			return false;
-		}
-
-        String[] types;
-        if(item instanceof IBaubleExpanded) {
-            types = ((IBaubleExpanded)item).getBaubleTypes(stack);
-        } else {
-            BaubleType legacyType = ((IBauble)item).getBaubleType(stack);
-            types = new String[] {BaubleExpandedSlots.getTypeFromBaubleType(legacyType)};
+        if (stack == null || !(stack.getItem() instanceof IBauble bauble)) {
+            return false;
         }
-
-        for(String type : types) {
-            if (BaublesConfig.canTypeFitSlot(type, slotType)) {
-                return true;
-            }
-        }
-
-		return false;
+        EntityPlayer player = ((InventoryBaubles) inventory).player.get();
+        return player != null && BaubleTypeHelper.fitsSlotType(stack, slotType) && bauble.canEquip(stack, player);
     }
 
 	@Override
@@ -90,7 +71,7 @@ public class SlotBauble extends Slot {
 	public boolean canTakeStack(EntityPlayer player) {
 		ItemStack itemStack = getStack();
         if (itemStack == null) {
-            return false;
+            return true;
         } else if (itemStack.getItem() instanceof IBauble bauble) {
             return bauble.canUnequip(itemStack, player);
         } else {

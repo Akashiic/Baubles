@@ -23,6 +23,7 @@ import net.minecraft.potion.PotionEffect;
 import net.minecraft.util.MathHelper;
 
 import net.minecraft.util.StatCollector;
+import org.lwjgl.input.Keyboard;
 import org.lwjgl.input.Mouse;
 import org.lwjgl.opengl.GL11;
 
@@ -76,6 +77,8 @@ public class GuiPlayerExpanded extends GuiContainer implements INEIGuiHandler {
     private boolean isScrolling;
     /** True if the left mouse button was held down last time drawScreen was called. */
     private boolean wasClicking;
+    /** True while handling a mouse release over the bauble panel but not over a slot. */
+    private boolean releasedInUI;
 
     private int tooltipIndexCache = -1;
     private final List<String> tooltipCache = new ArrayList<>(2);
@@ -83,17 +86,6 @@ public class GuiPlayerExpanded extends GuiContainer implements INEIGuiHandler {
     public GuiPlayerExpanded(EntityPlayer player) {
         super(new ContainerPlayerExpanded(player.inventory, !player.worldObj.isRemote, player));
         allowUserInput = true;
-    }
-
-    /**
-     * Called from the main game loop to update the screen.
-     */
-    @Override
-    public void updateScreen() {
-        super.updateScreen();
-    	try {
-			((ContainerPlayerExpanded) inventorySlots).baubles.blockEvents = false;
-		} catch (Exception ignored) {}
     }
 
     /**
@@ -161,7 +153,7 @@ public class GuiPlayerExpanded extends GuiContainer implements INEIGuiHandler {
     private void drawBaubleSlots() {
         drawTexturedModalRect(guiLeft, guiTop, 0, 0, xSize, ySize);
         int columns = getColumns();
-        int upperHeight = 7 + ((BaubleExpandedSlots.slotsCurrentlyUsed() + columns - 1) / columns) * 18;
+        int upperHeight = 7 + ((getSlotCount() + columns - 1) / columns) * 18;
         if (!useOldGuiRendering) {
             this.mc.getTextureManager().bindTexture(gui_background);
         }
@@ -197,12 +189,9 @@ public class GuiPlayerExpanded extends GuiContainer implements INEIGuiHandler {
 
         // Bauble slot backgrounds
         this.mc.getTextureManager().bindTexture(useOldGuiRendering ? background : gui_background);
-        for (int slotIndex = 0; slotIndex < BaubleExpandedSlots.slotsCurrentlyUsed(); slotIndex++) {
-            String slotType = BaubleExpandedSlots.getSlotType(slotIndex);
-            if (!BaublesConfig.showUnusedSlots && slotType.equals(BaubleExpandedSlots.unknownType)) {
-                continue;
-            }
-            boolean isUnusedSlot = slotType.equals(BaubleExpandedSlots.unknownType);
+        for (int slotIndex = 0; slotIndex < getSlotCount(); slotIndex++) {
+            SlotBauble baubleSlot = ((ContainerPlayerExpanded) inventorySlots).getBaubleSlot(slotIndex);
+            boolean isUnusedSlot = baubleSlot.getSlotType().equals(BaubleExpandedSlots.unknownType);
             if (useOldGuiRendering) {
                 int x = slotStartX + (slotOffset * (slotIndex / 4));
                 int y = slotStartY + (slotOffset * (slotIndex % 4));
@@ -210,8 +199,7 @@ public class GuiPlayerExpanded extends GuiContainer implements INEIGuiHandler {
             } else {
                 // Draw the background rect at the slot's actual display position so it
                 // automatically follows scrolling and stays in sync with the item rendering.
-                SlotBauble baubleSlot = ((ContainerPlayerExpanded) inventorySlots).getBaubleSlot(slotIndex);
-                if (baubleSlot == null || baubleSlot.yDisplayPosition == -2000) {
+                if (baubleSlot.yDisplayPosition == -2000) {
                     continue;
                 }
                 int x = guiLeft + baubleSlot.xDisplayPosition;
@@ -232,7 +220,7 @@ public class GuiPlayerExpanded extends GuiContainer implements INEIGuiHandler {
         }
 
         if (!useOldGuiRendering) {
-            int activeSlots = BaubleExpandedSlots.slotsCurrentlyUsed();
+            int activeSlots = getSlotCount();
             int totalRows = (activeSlots + columns - 1) / columns;
             int renderedCells = totalRows * columns;
             int slotRowOffset = 0;
@@ -285,7 +273,10 @@ public class GuiPlayerExpanded extends GuiContainer implements INEIGuiHandler {
             maxNumber = 132 / (potionCollection.size() - 1);
         }
 
+        // Moved down at the start of each pass, effects without text take up a row too
+        positionVertical -= maxNumber;
         for (PotionEffect effect : potionCollection) {
+            positionVertical += maxNumber;
             Potion potion = Potion.potionTypes[effect.getPotionID()];
             GL11.glColor4f(1.0F, 1.0F, 1.0F, 1.0F);
             this.mc.getTextureManager().bindTexture(field_147001_a);
@@ -306,7 +297,6 @@ public class GuiPlayerExpanded extends GuiContainer implements INEIGuiHandler {
             this.fontRendererObj.drawStringWithShadow(potionName, positionHorizontal + 10 + 18, positionVertical + 6, 16777215);
             String s = Potion.getDurationString(effect);
             this.fontRendererObj.drawStringWithShadow(s, positionHorizontal + 10 + 18, positionVertical + 6 + 10, 8355711);
-            positionVertical += maxNumber;
         }
     }
 
@@ -319,7 +309,7 @@ public class GuiPlayerExpanded extends GuiContainer implements INEIGuiHandler {
 
             // Cursor inside slot rect
             if (this.func_146978_c(slot.xDisplayPosition, slot.yDisplayPosition, 16, 16, mouseX, mouseY)) {
-                ItemStack stack = expandedInventory.baubles.getStackInSlot(tooltipIndexCache);
+                ItemStack stack = slot.getStack();
                 if(stack == null || stack.stackSize == 0) {
                     // drawHoveringText with default font
                     func_146283_a(tooltipCache, mouseX, mouseY);
@@ -337,7 +327,7 @@ public class GuiPlayerExpanded extends GuiContainer implements INEIGuiHandler {
             // Cursor inside slot rect
             if (!this.func_146978_c(slot.xDisplayPosition, slot.yDisplayPosition, 16, 16, mouseX, mouseY)) continue;
 
-            ItemStack stack = expandedInventory.baubles.getStackInSlot(slotIndex);
+            ItemStack stack = slot.getStack();
             if(stack != null && stack.stackSize > 0) continue; // Only show tooltip on empty slots
 
             tooltipIndexCache = slotIndex;
@@ -387,6 +377,10 @@ public class GuiPlayerExpanded extends GuiContainer implements INEIGuiHandler {
 
     private boolean needsScrollBars() {
         return ((ContainerPlayerExpanded) this.inventorySlots).canScroll();
+    }
+
+    private int getSlotCount() {
+        return ((ContainerPlayerExpanded) this.inventorySlots).getBaubleSlotCount();
     }
 
     private int getColumns() {
@@ -441,8 +435,9 @@ public class GuiPlayerExpanded extends GuiContainer implements INEIGuiHandler {
                 wheel = -(int) Math.addExact(Math.addExact(-wheel, 120), -1) / 120;
             }
         }
-        int i = BaubleExpandedSlots.slotsCurrentlyUsed();
-        this.currentScroll = (float) ((double) this.currentScroll - wheel / (double) i);
+        // One wheel step moves one row
+        int hiddenRows = (getSlotCount() + getColumns() - 1) / getColumns() - 8;
+        this.currentScroll = (float) ((double) this.currentScroll - wheel / (double) hiddenRows);
         this.currentScroll = MathHelper.clamp_float(this.currentScroll, 0.0F, 1.0F);
         ((ContainerPlayerExpanded) this.inventorySlots).scrollTo(this.currentScroll);
     }
@@ -458,7 +453,8 @@ public class GuiPlayerExpanded extends GuiContainer implements INEIGuiHandler {
 
 	@Override
 	protected void keyTyped(char par1, int keyCode) {
-		if (keyCode == Baubles.proxy.keyHandler.key.getKeyCode()) {
+		// Characters without a key arrive as KEY_NONE, which is also the code of an unbound key
+		if (keyCode != Keyboard.KEY_NONE && keyCode == Baubles.proxy.keyHandler.key.getKeyCode()) {
             mc.thePlayer.closeScreen();
         } else {
         	super.keyTyped(par1, keyCode);
@@ -467,8 +463,13 @@ public class GuiPlayerExpanded extends GuiContainer implements INEIGuiHandler {
 
     @Override
     protected void handleMouseClick(Slot slotIn, int slotId, int clickedButton, int clickType) {
-        if (slotIn != null && clickType == 4 && slotIn.xDisplayPosition < 0 && !useOldGuiRendering) {
-            clickType = 0;
+        if (slotIn == null && slotId == -999 && releasedInUI && clickType != 5) { // 5 ends a drag over slots
+            return;
+        }
+        // The bauble slots are left of the window, so vanilla treats clicks on them as clicks outside of it.
+        // The drop key also uses type 4, but with the actual slot id.
+        if (slotIn != null && slotId == -999 && clickType == 4 && !useOldGuiRendering) {
+            clickType = isShiftKeyDown() ? 1 : 0;
         }
         super.handleMouseClick(slotIn, slotId, clickedButton, clickType);
     }
@@ -484,11 +485,9 @@ public class GuiPlayerExpanded extends GuiContainer implements INEIGuiHandler {
 
     @Override
     protected void mouseMovedOrUp(int mouseX, int mouseY, int mouseButton) {
-        if (isClickInUI(mouseX, mouseY)) { // Prevent dropping items when clicking in UI
-            return;
-        }
-
+        releasedInUI = isClickInUI(mouseX, mouseY); // Prevent dropping items when clicking in UI
         super.mouseMovedOrUp(mouseX, mouseY, mouseButton);
+        releasedInUI = false;
     }
 
     private int getScrollbarX() {
@@ -510,6 +509,10 @@ public class GuiPlayerExpanded extends GuiContainer implements INEIGuiHandler {
     }
 
     private boolean isClickInUI(int mouseX, int mouseY) {
+        if (useOldGuiRendering) {
+            return false;
+        }
+
         ContainerPlayerExpanded expandedInventory = (ContainerPlayerExpanded) this.inventorySlots;
         for (int slotIndex = 0; slotIndex < expandedInventory.getBaubleSlotCount(); slotIndex++) {
             SlotBauble baubleSlot = expandedInventory.getBaubleSlot(slotIndex);
@@ -523,33 +526,27 @@ public class GuiPlayerExpanded extends GuiContainer implements INEIGuiHandler {
 
         int columns = getColumns();
         int uiYStart = this.guiTop + 4;
-        int uiYEnd   = uiYStart + 158;
+        int uiHeight = 158;
+        int uiXStart = this.guiLeft - 26 - columns * 18;
 
-        if (mouseY < uiYStart || mouseY >= uiYEnd) {
-            return false;
+        if (!needsScrollBars()) {
+            uiHeight = 14 + ((getSlotCount() + columns - 1) / columns) * 18;
+            uiXStart += 18;
         }
 
-        if (mouseX >= this.guiLeft - 8 && mouseX < this.guiLeft) {
-            return true;
-        }
-
-        if (needsScrollBars()) {
-            return mouseX >= this.guiLeft - 26 - columns * 18 && mouseX < this.guiLeft - 8 - columns * 18;
-        }
-
-        return false;
+        return mouseX >= uiXStart && mouseX < this.guiLeft && mouseY >= uiYStart && mouseY < uiYStart + uiHeight;
     }
 
     @Override
     @Optional.Method(modid = "NotEnoughItems")
     public VisiblityData modifyVisiblity(GuiContainer gui, VisiblityData currentVisibility) {
-        return null;
+        return currentVisibility;
     }
 
     @Override
     @Optional.Method(modid = "NotEnoughItems")
     public Iterable<Integer> getItemSpawnSlots(GuiContainer gui, ItemStack item) {
-        return null;
+        return Collections.emptyList();
     }
 
     @Override
@@ -562,6 +559,15 @@ public class GuiPlayerExpanded extends GuiContainer implements INEIGuiHandler {
     @Optional.Method(modid = "NotEnoughItems")
     public boolean handleDragNDrop(GuiContainer gui, int mousex, int mousey, ItemStack draggedStack, int button) {
         return false;
+    }
+
+    @Optional.Method(modid = "NotEnoughItems")
+    private static boolean ignoresPotionOverlap() {
+        try {
+            return NEIClientConfig.ignorePotionOverlap();
+        } catch (NoSuchMethodError e) { // Only exists in the GTNH fork of NEI
+            return false;
+        }
     }
 
     @Override
@@ -580,11 +586,11 @@ public class GuiPlayerExpanded extends GuiContainer implements INEIGuiHandler {
             slotIndent += 16;
         }
 
-        int upperHeight = 7 + ((BaubleExpandedSlots.slotsCurrentlyUsed() + columns - 1) / columns) * 18;
+        int upperHeight = 7 + ((getSlotCount() + columns - 1) / columns) * 18;
 
         Rectangle4i baubleSlots = new Rectangle4i(guiLeft - slotIndent, guiTop + 4, totalWidth, upperHeight + 4);
 
-        if (NEIClientConfig.ignorePotionOverlap()) {
+        if (ignoresPotionOverlap()) {
             return baubleSlots.intersects(new Rectangle4i(slotX, slotY, slotW, slotH));
         }
 
