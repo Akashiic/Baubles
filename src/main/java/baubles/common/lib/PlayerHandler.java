@@ -15,6 +15,7 @@ import net.minecraft.nbt.CompressedStreamTools;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.World;
+import net.minecraftforge.common.util.FakePlayer;
 
 public class PlayerHandler {
 
@@ -83,11 +84,14 @@ public class PlayerHandler {
     }
 
 	public static InventoryBaubles getPlayerBaubles(EntityPlayer player) {
-		if (player.worldObj.isRemote) {
-			return playerBaublesClient.computeIfAbsent(player.getCommandSenderName(), username -> new InventoryBaubles(player));
-		} else {
-			return playerBaublesServer.computeIfAbsent(player.getCommandSenderName(), username -> new InventoryBaubles(player));
+		HashMap<String, InventoryBaubles> map = player.worldObj.isRemote ? playerBaublesClient : playerBaublesServer;
+		InventoryBaubles inventory = map.computeIfAbsent(player.getCommandSenderName(), username -> new InventoryBaubles(player));
+		// Respawning replaces the player entity. Baubles must be equipped to and unequipped from the current one.
+		EntityPlayer wearer = inventory.player.get();
+		if (wearer != player && !(player instanceof FakePlayer) && (wearer == null || !player.isDead)) {
+			inventory.player = new WeakReference<>(player);
 		}
+		return inventory;
 	}
 
 	public static void setPlayerBaubles(EntityPlayer player, InventoryBaubles inventory) {

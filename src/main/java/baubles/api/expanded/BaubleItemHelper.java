@@ -10,6 +10,7 @@ import net.minecraft.inventory.IInventory;
 import net.minecraft.item.ItemStack;
 import net.minecraft.util.StatCollector;
 import net.minecraft.world.World;
+import net.minecraftforge.common.util.FakePlayer;
 
 import java.util.List;
 
@@ -29,7 +30,7 @@ public class BaubleItemHelper {
             tooltip.add(StatCollector.translateToLocal("tooltip.compatibleslots"));
             String[] displayTypes = BaublesConfig.getDisplayTypesWithUniversalOverrides(types);
             for(int i = 0; i < displayTypes.length; i++) {
-                String type = StatCollector.translateToLocal("slot." + displayTypes[i]);
+                String type = getSlotTypeName(displayTypes[i]);
                 if(i < displayTypes.length - 1) type += ",";
                 tooltip.add(type);
             }
@@ -39,6 +40,20 @@ public class BaubleItemHelper {
         return shiftHeld;
     }
 
+    /**
+     * Returns the translated name of a slot type, or a readable version of the type itself
+     * if neither Baubles nor the mod that registered it has a translation.
+     *
+     * @param type The slot type.
+     * @return The name to display.
+     */
+    public static String getSlotTypeName(String type) {
+        String key = "slot." + type;
+        if(type == null || type.isEmpty() || StatCollector.canTranslate(key)) {
+            return StatCollector.translateToLocal(key);
+        }
+        return "\u00a7a" + Character.toUpperCase(type.charAt(0)) + type.substring(1).replace('_', ' ') + "\u00a77";
+    }
 
     /**
      * Equips a bauble in an appropriate slot when right-clicked.
@@ -50,19 +65,23 @@ public class BaubleItemHelper {
      */
     public static ItemStack onBaubleRightClick(ItemStack itemStackIn, World worldIn, EntityPlayer player) {
         IInventory baubles = BaublesApi.getBaubles(player);
-        if(baubles == null) {
+        //The baubles of a FakePlayer are never saved or dropped, the item would be lost.
+        if(baubles == null || player instanceof FakePlayer) {
             return itemStackIn;
         }
         for(int slotIndex = 0; slotIndex < baubles.getSizeInventory(); slotIndex++) {
             if(baubles.getStackInSlot(slotIndex) == null && baubles.isItemValidForSlot(slotIndex, itemStackIn)) {
                 if(!worldIn.isRemote) {
-                    baubles.setInventorySlotContents(slotIndex, itemStackIn.copy());
+                    //This also calls onEquipped, for the copy that is actually worn.
+                    int limit = BaublesConfig.getStackLimitForSlotType(BaubleExpandedSlots.getSlotType(slotIndex));
+                    ItemStack equipped = itemStackIn.copy();
+                    equipped.stackSize = Math.min(limit, itemStackIn.stackSize);
+                    baubles.setInventorySlotContents(slotIndex, equipped);
                     if(!player.capabilities.isCreativeMode) {
-                        itemStackIn.stackSize = 0;
+                        itemStackIn.stackSize -= equipped.stackSize;
                         //Work around the event being fired twice in single player before the return stack is set.
                         player.inventory.setInventorySlotContents(player.inventory.currentItem, itemStackIn);
                     }
-                    ((IBaubleExpanded)itemStackIn.getItem()).onEquipped(itemStackIn, player);
                     return itemStackIn;
                 }
             }

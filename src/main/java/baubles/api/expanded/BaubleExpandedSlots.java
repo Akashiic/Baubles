@@ -34,6 +34,7 @@ public class BaubleExpandedSlots {
     public static final String gauntletType = "gauntlet";
     public static final String earringType = "earring";
     public static final String wingsType = "wings";
+    public static final String feetType = "feet";
 
     /**
      * Registers a type and returns true if the type could be or has been registered.
@@ -329,6 +330,7 @@ public class BaubleExpandedSlots {
         registeredTypes.add(gauntletType);
         registeredTypes.add(earringType);
         registeredTypes.add(wingsType);
+        registeredTypes.add(feetType);
 
         assignedSlots.add(amuletType);
         assignedSlots.add(ringType);

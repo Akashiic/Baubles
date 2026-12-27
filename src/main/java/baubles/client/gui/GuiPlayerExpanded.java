@@ -1,6 +1,7 @@
 package baubles.client.gui;
 
 import baubles.api.IBauble;
+import baubles.api.expanded.BaubleItemHelper;
 import baubles.api.expanded.IBaubleExpanded;
 import baubles.common.container.SlotBauble;
 import codechicken.lib.vec.Rectangle4i;
@@ -347,7 +348,7 @@ public class GuiPlayerExpanded extends GuiContainer implements INEIGuiHandler {
             tooltipCache.clear();
 
             // Strip formatting codes
-            String strippedType = StatCollector.translateToLocal("slot." + slotType).replaceAll("§[0-9a-fklmnor]", "");
+            String strippedType = BaubleItemHelper.getSlotTypeName(slotType).replaceAll("§[0-9a-fklmnor]", "");
             tooltipCache.add(strippedType);
 
             ItemStack heldItem = mc.thePlayer.inventory.getItemStack();
