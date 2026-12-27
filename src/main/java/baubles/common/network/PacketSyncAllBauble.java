@@ -1,5 +1,8 @@
 package baubles.common.network;
 
+import java.lang.ref.WeakReference;
+import java.util.Arrays;
+
 import baubles.api.IBauble;
 import baubles.api.expanded.BaubleExpandedSlots;
 import baubles.common.Baubles;
@@ -53,7 +56,7 @@ public class PacketSyncAllBauble implements IMessage, IMessageHandler<PacketSync
         for (int i = 0; i < size; i++) {
             int slotId = ByteBufUtils.readVarInt(buffer, BaubleExpandedSlots.maxSlotIdBytes);
             ItemStack slotItem = ByteBufUtils.readItemStack(buffer);
-            inventory.put(slotId, slotItem);
+            if (slotItem != null) inventory.put(slotId, slotItem);
         }
 	}
 
@@ -63,9 +66,15 @@ public class PacketSyncAllBauble implements IMessage, IMessageHandler<PacketSync
 		if (world == null) return null;
 		Entity e = world.getEntityByID(message.playerId);
 		if (e instanceof EntityPlayer player) {
-            PlayerHandler.clearPlayerBaubles(player);
+            // Refill the existing inventory, an open container may be showing it.
             InventoryBaubles baubles = PlayerHandler.getPlayerBaubles(player);
+            baubles.player = new WeakReference<>(player);
+            Arrays.fill(baubles.stackList, null);
             message.inventory.forEachEntry((a, b) -> {
+                if (a < 0 || a >= baubles.stackList.length) {
+                    Baubles.log.warn("Server sent bauble slot {} but only {} exist, the slot configs do not match", a, baubles.stackList.length);
+                    return true;
+                }
                 baubles.stackList[a] = b;
                 if (b.getItem() instanceof IBauble itemBauble) {
                     try {

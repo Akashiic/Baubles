@@ -2,12 +2,13 @@ package baubles.common.container;
 
 import baubles.api.IBauble;
 import baubles.api.expanded.BaubleExpandedSlots;
-import baubles.api.expanded.IBaubleExpanded;
 import baubles.common.BaublesConfig;
+import baubles.common.lib.BaubleTypeHelper;
 import baubles.common.lib.PlayerHandler;
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
 import net.minecraft.entity.player.EntityPlayer;
+import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.entity.player.InventoryPlayer;
 import net.minecraft.inventory.Container;
 import net.minecraft.inventory.IInventory;
@@ -35,7 +36,8 @@ public class ContainerPlayerExpanded extends Container {
     private int slotsAdded = 0;
 
     private int baubleFirstSlotIndex = -1;
-    private int baubleSlotCount = 0;
+    /** Bauble slots shown in this container, less than the assigned slots when unused ones are hidden. */
+    private final int baubleSlotCount;
 
     public ContainerPlayerExpanded(InventoryPlayer playerInv, boolean isClient, EntityPlayer player) {
         this.thePlayer = player;
@@ -84,14 +86,20 @@ public class ContainerPlayerExpanded extends Container {
         // Bauble slots
         baubleFirstSlotIndex = slotsAdded;
         String[] currentSlotAssignments = BaubleExpandedSlots.getCurrentSlotAssignments();
-        for (String slotType: currentSlotAssignments) {
-            if (BaublesConfig.showUnusedSlots || !slotType.equals(BaubleExpandedSlots.unknownType)) {
-                Slot slot = useOldGuiRendering
-                    ? new SlotBauble(baubles, slotType, baubleSlotCount, slotStartX + (slotOffset * (baubleSlotCount / 4)), slotStartY + (slotOffset * (baubleSlotCount % 4)))
-                    : new SlotBauble(baubles, slotType, baubleSlotCount, -18 - (18 * (baubleSlotCount % getColumns())), 12 + (slotOffset * (baubleSlotCount / getColumns())));
-                addSlotToContainer(slot);
-                baubleSlotCount++;
+        baubleSlotCount = countVisibleSlots(currentSlotAssignments);
+        final int columns = getColumns();
+        int shown = 0;
+        for (int baubleIndex = 0; baubleIndex < currentSlotAssignments.length; baubleIndex++) {
+            String slotType = currentSlotAssignments[baubleIndex];
+            if (!isSlotVisible(slotType)) {
+                continue;
             }
+            // The position depends on the shown slots, the inventory index must stay the assigned one.
+            Slot slot = useOldGuiRendering
+                ? new SlotBauble(baubles, slotType, baubleIndex, slotStartX + (slotOffset * (shown / 4)), slotStartY + (slotOffset * (shown % 4)))
+                : new SlotBauble(baubles, slotType, baubleIndex, -18 - (18 * (shown % columns)), 12 + (slotOffset * (shown / columns)));
+            addSlotToContainer(slot);
+            shown++;
         }
 
         // Inventory slots
@@ -112,6 +120,18 @@ public class ContainerPlayerExpanded extends Container {
         }
     }
 
+    private static boolean isSlotVisible(String slotType) {
+        return BaublesConfig.showUnusedSlots || !slotType.equals(BaubleExpandedSlots.unknownType);
+    }
+
+    private static int countVisibleSlots(String[] slotAssignments) {
+        int visible = 0;
+        for (String slotType : slotAssignments) {
+            if (isSlotVisible(slotType)) visible++;
+        }
+        return visible;
+    }
+
     @Override
     protected Slot addSlotToContainer(Slot slot) {
         // Count slots as we add them so we can determine what the first Bauble slot index will be
@@ -121,7 +141,8 @@ public class ContainerPlayerExpanded extends Container {
 
     @Override
     public void onCraftMatrixChanged(IInventory par1IInventory) {
-        if (!useOldGuiRendering) {
+        // Also called for every bauble change, which never affects the recipe.
+        if (!useOldGuiRendering && par1IInventory != baubles) {
             this.craftResult.setInventorySlotContents(0, CraftingManager.getInstance().findMatchingRecipe(this.craftMatrix, this.thePlayer.worldObj));
         }
     }
@@ -141,16 +162,25 @@ public class ContainerPlayerExpanded extends Container {
             ItemStack itemstack = this.craftMatrix.getStackInSlotOnClosing(i);
 
             if (itemstack != null) {
-                if (!player.inventory.addItemStackToInventory(itemstack)) {
+                if (isInventoryLost(player) || !player.inventory.addItemStackToInventory(itemstack)) {
                     player.dropPlayerItemWithRandomChoice(itemstack, false);
                 }
             }
         }
 
         this.craftResult.setInventorySlotContents(0, null);
-        if (!player.worldObj.isRemote) {
-            PlayerHandler.setPlayerBaubles(player, baubles);
+    }
+
+    /**
+     * After death or once disconnected the player's inventory was already dropped or saved, items added to it now
+     * would vanish.
+     */
+    private static boolean isInventoryLost(EntityPlayer player) {
+        if (player.getHealth() <= 0 && !player.worldObj.getGameRules().getGameRuleBooleanValue("keepInventory")) {
+            return true;
         }
+        return player instanceof EntityPlayerMP playerMP && playerMP.playerNetServerHandler != null
+            && !playerMP.playerNetServerHandler.netManager.isChannelOpen();
     }
 
     public int getBaubleSlotCount() {
@@ -164,7 +194,7 @@ public class ContainerPlayerExpanded extends Container {
 
     public void scrollTo(float offset) {
         if (!canScroll()) return;
-        final int activeBaubleSlots = BaubleExpandedSlots.slotsCurrentlyUsed();
+        final int activeBaubleSlots = baubleSlotCount;
         final int columns = getColumns();
 
         offset = Math.max(0, Math.min(1, offset));
@@ -177,7 +207,7 @@ public class ContainerPlayerExpanded extends Container {
             slotRowOffset = 0;
         }
 
-        for (int i = 0; i < activeBaubleSlots && i < BaubleExpandedSlots.slotsCurrentlyUsed(); i++) {
+        for (int i = 0; i < activeBaubleSlots; i++) {
             Slot slot = (Slot) this.inventorySlots.get(baubleFirstSlotIndex + i);
             int row = i / columns;
             int scrolledRow = row - slotRowOffset;
@@ -189,7 +219,7 @@ public class ContainerPlayerExpanded extends Container {
     }
 
     public int getColumns() {
-        int activeBaubleSlots = BaubleExpandedSlots.slotsCurrentlyUsed();
+        int activeBaubleSlots = baubleSlotCount;
         for (int cols = 1; cols < maxColumns; cols++) {
             if ((activeBaubleSlots + cols - 1) / cols <= 8) {
                 return cols;
@@ -199,7 +229,7 @@ public class ContainerPlayerExpanded extends Container {
     }
 
     public boolean canScroll() {
-        return BaubleExpandedSlots.slotsCurrentlyUsed() > maxColumns * 8 && !useOldGuiRendering;
+        return baubleSlotCount > maxColumns * 8L && !useOldGuiRendering;
     }
 
     @Override
@@ -214,7 +244,6 @@ public class ContainerPlayerExpanded extends Container {
     public ItemStack transferStackInSlot(EntityPlayer player, int slotIndex) {
         ItemStack returnStack = null;
         Slot slot = (Slot) inventorySlots.get(slotIndex);
-        final int visibleBaubleSlots = BaubleExpandedSlots.slotsCurrentlyUsed();
         int craftingActive = 5;
         if (useOldGuiRendering) {
             craftingActive = 0;
@@ -228,7 +257,7 @@ public class ContainerPlayerExpanded extends Container {
         Item item = returnStack.getItem();
 
         final int baubleStart = 4 + craftingActive;
-        final int baubleEnd   = baubleStart + visibleBaubleSlots;
+        final int baubleEnd   = baubleStart + baubleSlotCount;
         final int invEnd      = baubleEnd + 27;
         final int hotbarEnd   = invEnd + 9;
 
@@ -242,26 +271,27 @@ public class ContainerPlayerExpanded extends Container {
                 return null;
             }
         } else if (slotIndex >= baubleStart && slotIndex < baubleEnd) {
-            if (!mergeItemStack(originalStack, baubleEnd, hotbarEnd, false, slot)) {
-                returnStack = null;
+            if (!hasRoomFor(originalStack, baubleEnd, hotbarEnd)) {
+                return null;
             }
+            // Unequip before moving, so that changes made by onUnequipped end up on the moved stack.
+            slot.putStack(null);
+            mergeItemStack(originalStack, baubleEnd, hotbarEnd, false);
+            if (originalStack.stackSize > 0) {
+                slot.putStack(originalStack);
+            }
+            slot.onPickupFromSlot(player, originalStack);
+            return returnStack;
         } else if (item instanceof ItemArmor armor
                 && !((Slot) inventorySlots.get(craftingActive + armor.armorType)).getHasStack()) {
             int armorSlot = craftingActive + armor.armorType;
             if (!mergeItemStack(originalStack, armorSlot, armorSlot + 1, false)) {
                 returnStack = null;
             }
-        } else if (item instanceof IBauble bauble && bauble.canEquip(returnStack, thePlayer)) {
-            String[] types = item instanceof IBaubleExpanded
-                ? ((IBaubleExpanded) item).getBaubleTypes(returnStack)
-                : new String[] {BaubleExpandedSlots.getTypeFromBaubleType(bauble.getBaubleType(returnStack))};
-
-            // Priority 2: direct slot matches (or universal items)
-            tryMergeIntoBaubleSlotsByPriority(originalStack, baubleStart, baubleEnd, types, 2);
-
-            // Priority 1: override matches (e.g. amulet/ring/belt into universal)
+        } else if (item instanceof IBauble && equipIntoBaubleSlots(originalStack, baubleStart, baubleEnd)) {
             if (originalStack.stackSize > 0) {
-                tryMergeIntoBaubleSlotsByPriority(originalStack, baubleStart, baubleEnd, types, 1);
+                // Returning the stack would make slotClick retry and move the remainder to the hotbar.
+                returnStack = null;
             }
         } else if (slotIndex >= baubleEnd && slotIndex < invEnd) {
             if (!mergeItemStack(originalStack, invEnd, hotbarEnd, false)) {
@@ -271,7 +301,7 @@ public class ContainerPlayerExpanded extends Container {
             if (!mergeItemStack(originalStack, baubleEnd, invEnd, false)) {
                 returnStack = null;
             }
-        } else if (!mergeItemStack(originalStack, baubleEnd, hotbarEnd, false, slot)) {
+        } else if (!mergeItemStack(originalStack, baubleEnd, hotbarEnd, false)) {
             returnStack = null;
         }
 
@@ -290,48 +320,122 @@ public class ContainerPlayerExpanded extends Container {
         return returnStack;
     }
 
-    private void unequipBauble(ItemStack stack) {
-        //if (stack.getItem() instanceof IBauble) {
-        //    ((IBauble)stack.getItem()).onUnequipped(stack, thePlayer);
-        //}
+    /**
+     * The vanilla check keeps double-click collecting away from the crafting result, which would take the result and
+     * lose whatever does not fit in the held stack.
+     */
+    @Override
+    public boolean func_94530_a(ItemStack stack, Slot slot) {
+        return slot.inventory != this.craftResult && super.func_94530_a(stack, slot);
     }
 
     @Override
-    public void putStacksInSlots(ItemStack[] p_75131_1_) {
-        baubles.blockEvents = true;
-        super.putStacksInSlots(p_75131_1_);
+    public ItemStack slotClick(int slotId, int clickedButton, int mode, EntityPlayer player) {
+        if (mode == 2 && clickedButton >= 0 && clickedButton < 9 && slotId >= 0 && slotId < inventorySlots.size()
+            && inventorySlots.get(slotId) instanceof SlotBauble baubleSlot) {
+            swapWithHotbar(baubleSlot, clickedButton, player);
+            return null;
+        }
+        return super.slotClick(slotId, clickedButton, mode, player);
     }
 
-    private void tryMergeIntoBaubleSlotsByPriority(ItemStack sourceStack, int baubleStart, int baubleEnd, String[] itemTypes, int priority) {
-        // First pass: merge into occupied, compatible bauble slots.
-        for (int baubleSlot = baubleStart; baubleSlot < baubleEnd && sourceStack.stackSize > 0; baubleSlot++) {
-            Slot targetInventorySlot = (Slot) inventorySlots.get(baubleSlot);
-            if (!targetInventorySlot.getHasStack()) {
-                continue;
+    /**
+     * Vanilla copies the stack before taking it, which loses changes made by onUnequipped, and ignores the slot limit.
+     */
+    private void swapWithHotbar(SlotBauble slot, int hotbarIndex, EntityPlayer player) {
+        final InventoryPlayer inventory = player.inventory;
+        final ItemStack worn = slot.getStack();
+        final ItemStack held = inventory.getStackInSlot(hotbarIndex);
+
+        if (worn == null) {
+            if (held != null && slot.isItemValid(held)) {
+                ItemStack equipped = held.splitStack(Math.min(held.stackSize, slot.getSlotStackLimit()));
+                inventory.setInventorySlotContents(hotbarIndex, held.stackSize > 0 ? held : null);
+                slot.putStack(equipped);
             }
-            String targetSlotType = targetInventorySlot instanceof SlotBauble
-                ? ((SlotBauble) targetInventorySlot).getSlotType()
-                : BaubleExpandedSlots.unknownType;
-            if (getBestMatchPriority(itemTypes, targetSlotType) != priority) {
-                continue;
-            }
-            mergeItemStack(sourceStack, baubleSlot, baubleSlot + 1, false);
+            return;
+        }
+        if (!slot.canTakeStack(player)) {
+            return;
         }
 
-        // Second pass: place remaining items into empty, compatible bauble slots.
-        for (int baubleSlot = baubleStart; baubleSlot < baubleEnd && sourceStack.stackSize > 0; baubleSlot++) {
-            Slot targetInventorySlot = (Slot) inventorySlots.get(baubleSlot);
-            if (targetInventorySlot.getHasStack()) {
-                continue;
+        final boolean equipHeld = held != null && held.stackSize <= slot.getSlotStackLimit() && slot.isItemValid(held);
+        if (held != null && !equipHeld) {
+            int emptyIndex = inventory.getFirstEmptyStack();
+            if (emptyIndex < 0) {
+                return;
             }
-            String targetSlotType = targetInventorySlot instanceof SlotBauble
-                ? ((SlotBauble) targetInventorySlot).getSlotType()
-                : BaubleExpandedSlots.unknownType;
-            if (getBestMatchPriority(itemTypes, targetSlotType) != priority) {
-                continue;
-            }
-            mergeItemStack(sourceStack, baubleSlot, baubleSlot + 1, false);
+            inventory.setInventorySlotContents(emptyIndex, held);
         }
+        ItemStack taken = slot.decrStackSize(worn.stackSize);
+        inventory.setInventorySlotContents(hotbarIndex, taken);
+        if (equipHeld) {
+            slot.putStack(held);
+        }
+        slot.onPickupFromSlot(player, taken);
+    }
+
+    @Override
+    public void putStacksInSlots(ItemStack[] stacks) {
+        // This only mirrors the server's state, nothing is equipped or unequipped.
+        baubles.blockEvents = true;
+        try {
+            // The server can have more slots when the slot configs do not match.
+            for (int i = 0; i < stacks.length && i < inventorySlots.size(); i++) {
+                getSlot(i).putStack(stacks[i]);
+            }
+        } finally {
+            baubles.blockEvents = false;
+        }
+    }
+
+    /**
+     * @return If anything was equipped, sourceStack then holds what is left.
+     */
+    private boolean equipIntoBaubleSlots(ItemStack sourceStack, int baubleStart, int baubleEnd) {
+        final int initialSize = sourceStack.stackSize;
+        final String[] types = BaubleTypeHelper.getTypes(sourceStack);
+        // Priority 2: direct slot matches (or universal items)
+        // Priority 1: override matches (e.g. amulet/ring/belt into universal)
+        for (int priority = 2; priority > 0; priority--) {
+            // Fill up slots that already hold this item before using empty ones.
+            equipIntoBaubleSlots(sourceStack, baubleStart, baubleEnd, types, priority, true);
+            equipIntoBaubleSlots(sourceStack, baubleStart, baubleEnd, types, priority, false);
+        }
+        return sourceStack.stackSize != initialSize;
+    }
+
+    private void equipIntoBaubleSlots(ItemStack sourceStack, int baubleStart, int baubleEnd, String[] types, int priority, boolean occupied) {
+        for (int index = baubleStart; index < baubleEnd && sourceStack.stackSize > 0; index++) {
+            SlotBauble slot = (SlotBauble) inventorySlots.get(index);
+            ItemStack worn = slot.getStack();
+            if ((worn != null) != occupied || getBestMatchPriority(types, slot.getSlotType()) != priority || !slot.isItemValid(sourceStack)) {
+                continue;
+            }
+            int limit = Math.min(slot.getSlotStackLimit(), sourceStack.getMaxStackSize());
+            if (worn == null) {
+                slot.putStack(sourceStack.splitStack(Math.min(limit, sourceStack.stackSize)));
+            } else if (canStack(sourceStack, worn) && worn.stackSize < limit) {
+                int moved = Math.min(limit - worn.stackSize, sourceStack.stackSize);
+                sourceStack.stackSize -= moved;
+                worn.stackSize += moved;
+                slot.onSlotChanged();
+            }
+        }
+    }
+
+    private static boolean canStack(ItemStack first, ItemStack second) {
+        return first.isStackable() && first.isItemEqual(second) && ItemStack.areItemStackTagsEqual(first, second);
+    }
+
+    private boolean hasRoomFor(ItemStack stack, int startIndex, int endIndex) {
+        for (int index = startIndex; index < endIndex; index++) {
+            ItemStack present = ((Slot) inventorySlots.get(index)).getStack();
+            if (present == null || canStack(stack, present) && present.stackSize < present.getMaxStackSize()) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private int getBestMatchPriority(String[] itemTypes, String slotType) {
@@ -348,69 +452,5 @@ public class ContainerPlayerExpanded extends Container {
             }
         }
         return best;
-    }
-
-    protected boolean mergeItemStack(ItemStack sourceStack, int startIndex, int endIndex, boolean reverse, Slot sourceSlot) {
-        boolean merged = false;
-        int index = reverse ? endIndex - 1 : startIndex;
-
-        Slot targetSlot;
-        ItemStack targetStack;
-
-        // First pass: try stacking into existing stacks
-        if (sourceStack.isStackable()) {
-            while (sourceStack.stackSize > 0 && (!reverse && index < endIndex || reverse && index >= startIndex)) {
-                targetSlot = (Slot) inventorySlots.get(index);
-                targetStack = targetSlot.getStack();
-
-                if (targetStack != null && targetStack.getItem() == sourceStack.getItem() &&
-                    (!sourceStack.getHasSubtypes() || sourceStack.getItemDamage() == targetStack.getItemDamage()) &&
-                    ItemStack.areItemStackTagsEqual(sourceStack, targetStack)) {
-
-                    int combinedSize = targetStack.stackSize + sourceStack.stackSize;
-
-                    if (combinedSize <= sourceStack.getMaxStackSize()) {
-                        if (sourceSlot instanceof SlotBauble) {
-                            unequipBauble(sourceStack);
-                        }
-                        sourceStack.stackSize = 0;
-                        targetStack.stackSize = combinedSize;
-                        targetSlot.onSlotChanged();
-                        return true;
-                    } else if (targetStack.stackSize < sourceStack.getMaxStackSize()) {
-                        if (sourceSlot instanceof SlotBauble) {
-                            unequipBauble(sourceStack);
-                        }
-                        sourceStack.stackSize -= sourceStack.getMaxStackSize() - targetStack.stackSize;
-                        targetStack.stackSize = sourceStack.getMaxStackSize();
-                        targetSlot.onSlotChanged();
-                        merged = true;
-                    }
-                }
-
-                index = reverse ? index - 1 : index + 1;
-            }
-        }
-
-        // Second pass: put into empty slots
-        index = reverse ? endIndex - 1 : startIndex;
-        while (!reverse && index < endIndex || reverse && index >= startIndex) {
-            targetSlot = (Slot) inventorySlots.get(index);
-            targetStack = targetSlot.getStack();
-
-            if (targetStack == null) {
-                if (sourceSlot instanceof SlotBauble) {
-                    unequipBauble(sourceStack);
-                }
-                targetSlot.putStack(sourceStack.copy());
-                targetSlot.onSlotChanged();
-                sourceStack.stackSize = 0;
-                return true;
-            }
-
-            index = reverse ? index - 1 : index + 1;
-        }
-
-        return merged;
     }
 }

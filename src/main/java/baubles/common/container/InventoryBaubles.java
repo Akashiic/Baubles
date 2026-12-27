@@ -3,11 +3,11 @@ package baubles.common.container;
 import java.lang.ref.WeakReference;
 import java.util.ArrayList;
 
-import baubles.api.BaubleType;
 import baubles.api.IBauble;
 import baubles.api.expanded.BaubleExpandedSlots;
-import baubles.api.expanded.IBaubleExpanded;
+import baubles.common.Baubles;
 import baubles.common.BaublesConfig;
+import baubles.common.lib.BaubleTypeHelper;
 import baubles.common.lib.ItemStackHelper;
 import baubles.common.network.PacketHandler;
 import baubles.common.network.PacketSyncBauble;
@@ -17,7 +17,6 @@ import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.inventory.Container;
 import net.minecraft.inventory.IInventory;
-import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.nbt.NBTTagList;
@@ -55,7 +54,11 @@ public class InventoryBaubles implements IInventory {
      */
     @Override
     public ItemStack getStackInSlot(int slot) {
-        return slot >= getSizeInventory() ? null : stackList[slot];
+        return isInBounds(slot) ? stackList[slot] : null;
+    }
+
+    private boolean isInBounds(int slot) {
+        return slot >= 0 && slot < stackList.length;
     }
 
     /**
@@ -81,7 +84,7 @@ public class InventoryBaubles implements IInventory {
      */
     @Override
     public ItemStack getStackInSlotOnClosing(int slot) {
-        if(stackList[slot] != null) {
+        if(isInBounds(slot) && stackList[slot] != null) {
             ItemStack itemstack = this.stackList[slot];
             stackList[slot] = null;
             return itemstack;
@@ -96,27 +99,16 @@ public class InventoryBaubles implements IInventory {
      */
     @Override
     public ItemStack decrStackSize(int slot, int decrementBy) {
-        if(stackList[slot] != null) {
+        if(isInBounds(slot) && stackList[slot] != null) {
             ItemStack itemstack;
 
             if(stackList[slot].stackSize <= decrementBy) {
                 itemstack = stackList[slot];
                 stackList[slot] = null;
-
-                if(itemstack != null && itemstack.getItem() instanceof IBauble) {
-                    ((IBauble) itemstack.getItem()).onUnequipped(itemstack, player.get());
-                }
             } else {
                 itemstack = stackList[slot].splitStack(decrementBy);
-
-                if(itemstack != null && itemstack.getItem() instanceof IBauble) {
-                    ((IBauble)itemstack.getItem()).onUnequipped(itemstack, player.get());
-                }
-
-                if(stackList[slot].stackSize == 0) {
-                    stackList[slot] = null;
-                }
             }
+            fireUnequipped(itemstack);
 
             if(eventHandler != null)
                 eventHandler.onCraftMatrixChanged(this);
@@ -133,19 +125,31 @@ public class InventoryBaubles implements IInventory {
      */
     @Override
     public void setInventorySlotContents(int slot, ItemStack stack) {
-        if (!blockEvents && stackList[slot] != null && stackList[slot].getItem() instanceof IBauble bauble) {
-            bauble.onUnequipped(stackList[slot], player.get());
+        if (!isInBounds(slot)) {
+            Baubles.log.warn("Ignoring {} for bauble slot {}, only {} slots exist", stack, slot, stackList.length);
+            return;
+        }
+        if (!blockEvents) {
+            fireUnequipped(stackList[slot]);
         }
         stackList[slot] = stack;
         if (!blockEvents && stack != null && stack.getItem() instanceof IBauble bauble) {
-            if (player.get() != null) {
-                bauble.onEquipped(stack, player.get());
+            final EntityPlayer wearer = player.get();
+            if (wearer != null) {
+                bauble.onEquipped(stack, wearer);
             }
         }
         if (eventHandler != null) {
             eventHandler.onCraftMatrixChanged(this);
         }
         syncSlotToClients(slot);
+    }
+
+    private void fireUnequipped(ItemStack stack) {
+        final EntityPlayer wearer = player.get();
+        if (wearer != null && stack != null && stack.getItem() instanceof IBauble bauble) {
+            bauble.onUnequipped(stack, wearer);
+        }
     }
 
     /**
@@ -191,31 +195,32 @@ public class InventoryBaubles implements IInventory {
      */
     @Override
     public boolean isItemValidForSlot(int slot, ItemStack stack) {
-        String slotType = BaubleExpandedSlots.getSlotType(slot);
-        if (stack == null || slotType == null) {
-            return false;
-        }
+        final EntityPlayer wearer = player.get();
+        return isInBounds(slot) && wearer != null
+            && stack != null && stack.getItem() instanceof IBauble bauble
+            && BaubleTypeHelper.fitsSlotType(stack, BaubleExpandedSlots.getSlotType(slot))
+            && bauble.canEquip(stack, wearer);
+    }
 
-        Item item = stack.getItem();
-        if(!(item instanceof IBauble) || !((IBauble) item).canEquip(stack, player.get())) {
-            return false;
+    /**
+     * Hands back items worn in unused slots. Those slots are hidden unless showUnusedSlots is enabled, so after a
+     * change to the slot layout the player could not reach them.
+     */
+    public void returnItemsInHiddenSlots() {
+        final EntityPlayer wearer = player.get();
+        if (wearer == null || wearer.worldObj.isRemote || BaublesConfig.showUnusedSlots) {
+            return;
         }
-
-        String[] types;
-        if(item instanceof IBaubleExpanded) {
-            types = ((IBaubleExpanded)item).getBaubleTypes(stack);
-        } else {
-            BaubleType legacyType = ((IBauble)item).getBaubleType(stack);
-            types = new String[] {BaubleExpandedSlots.getTypeFromBaubleType(legacyType)};
-        }
-
-        for(String type : types) {
-            if (BaublesConfig.canTypeFitSlot(type, slotType)) {
-                return true;
+        for (int slot = 0; slot < stackList.length; slot++) {
+            if (stackList[slot] == null || !BaubleExpandedSlots.unknownType.equals(BaubleExpandedSlots.getSlotType(slot))) {
+                continue;
+            }
+            ItemStack stack = stackList[slot];
+            setInventorySlotContents(slot, null);
+            if (!wearer.inventory.addItemStackToInventory(stack)) {
+                wearer.dropPlayerItemWithRandomChoice(stack, false);
             }
         }
-
-        return false;
     }
 
     public void saveNBT(EntityPlayer player) {
@@ -255,15 +260,17 @@ public class InventoryBaubles implements IInventory {
     }
 
     public void dropItems(ArrayList<EntityItem> drops) {
+        final EntityPlayer wearer = player.get();
+        if (wearer == null) return;
         for (int slot = 0; slot < stackList.length; ++slot) {
             if (stackList[slot] != null) {
-                EntityItem item = new EntityItem(player.get().worldObj,
-                    player.get().posX,
-                    player.get().posY + player.get().eyeHeight, player.get().posZ,
+                EntityItem item = new EntityItem(wearer.worldObj,
+                    wearer.posX,
+                    wearer.posY + wearer.eyeHeight, wearer.posZ,
                     stackList[slot].copy());
                 item.delayBeforeCanPickup = 40;
-                float f1 = player.get().worldObj.rand.nextFloat() * 0.5F;
-                float f2 = player.get().worldObj.rand.nextFloat() * (float) Math.PI * 2.0F;
+                float f1 = wearer.worldObj.rand.nextFloat() * 0.5F;
+                float f2 = wearer.worldObj.rand.nextFloat() * (float) Math.PI * 2.0F;
                 item.motionX = (-MathHelper.sin(f2) * f1);
                 item.motionZ = (MathHelper.cos(f2) * f1);
                 item.motionY = 0.20000000298023224D;
