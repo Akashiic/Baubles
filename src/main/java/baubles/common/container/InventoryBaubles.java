@@ -2,6 +2,7 @@ package baubles.common.container;
 
 import java.lang.ref.WeakReference;
 import java.util.ArrayList;
+import java.util.List;
 
 import baubles.api.IBauble;
 import baubles.api.expanded.BaubleExpandedSlots;
@@ -27,9 +28,14 @@ public class InventoryBaubles implements IInventory {
     private Container eventHandler;
     public WeakReference<EntityPlayer> player;
     public boolean blockEvents = false;
+    // What clients were last told each slot holds.
+    private final ItemStack[] syncedStacks;
+    // Saved baubles whose slot no longer exists and that fit in no other one.
+    private final List<ItemStack> displacedStacks = new ArrayList<>();
 
     public InventoryBaubles(EntityPlayer player) {
         stackList = new ItemStack[BaubleExpandedSlots.slotsCurrentlyUsed()];
+        syncedStacks = new ItemStack[stackList.length];
         this.player = new WeakReference<>(player);
     }
 
@@ -240,6 +246,16 @@ public class InventoryBaubles implements IInventory {
             }
         }
         tags.setTag("Baubles.Inventory", tagList);
+
+        if (!displacedStacks.isEmpty()) {
+            NBTTagList displacedList = new NBTTagList();
+            for (ItemStack stack : displacedStacks) {
+                displacedList.appendTag(stack.writeToNBT(new NBTTagCompound()));
+            }
+            tags.setTag("Baubles.Displaced", displacedList);
+        } else {
+            tags.removeTag("Baubles.Displaced");
+        }
     }
 
     public void readNBT(EntityPlayer player) {
@@ -248,15 +264,60 @@ public class InventoryBaubles implements IInventory {
     }
 
     public void readNBT(NBTTagCompound tags) {
+        List<ItemStack> withoutSlot = new ArrayList<>();
         NBTTagList tagList = tags.getTagList("Baubles.Inventory", 10);
         for (int i = 0; i < tagList.tagCount(); ++i) {
             NBTTagCompound nbttagcompound = (NBTTagCompound) tagList.getCompoundTagAt(i);
             int slot = nbttagcompound.getByte("Slot") & 255;
             ItemStack itemstack = ItemStack.loadItemStackFromNBT(nbttagcompound);
             if (itemstack != null) {
-                stackList[slot] = itemstack;
+                if (slot < stackList.length) {
+                    stackList[slot] = itemstack;
+                } else {
+                    // There were more slots when this was saved, for example because a mod adding some was removed.
+                    withoutSlot.add(itemstack);
+                }
             }
         }
+
+        NBTTagList displacedList = tags.getTagList("Baubles.Displaced", 10);
+        for (int i = 0; i < displacedList.tagCount(); ++i) {
+            ItemStack itemstack = ItemStack.loadItemStackFromNBT(displacedList.getCompoundTagAt(i));
+            if (itemstack != null) {
+                withoutSlot.add(itemstack);
+            }
+        }
+
+        displacedStacks.clear();
+        for (ItemStack itemstack : withoutSlot) {
+            int slot = findFreeSlotFor(itemstack);
+            if (slot >= 0) {
+                stackList[slot] = itemstack;
+            } else {
+                displacedStacks.add(itemstack);
+            }
+        }
+    }
+
+    private int findFreeSlotFor(ItemStack stack) {
+        for (int slot = 0; slot < stackList.length; slot++) {
+            if (stackList[slot] == null && BaubleTypeHelper.fitsSlotType(stack, BaubleExpandedSlots.getSlotType(slot))) {
+                return slot;
+            }
+        }
+        return -1;
+    }
+
+    /**
+     * Gives the player the saved baubles that no longer have a slot, dropping what does not fit in their inventory.
+     */
+    public void returnDisplacedStacks(EntityPlayer player) {
+        for (ItemStack stack : displacedStacks) {
+            if (!player.inventory.addItemStackToInventory(stack)) {
+                player.dropPlayerItemWithRandomChoice(stack, false);
+            }
+        }
+        displacedStacks.clear();
     }
 
     public void dropItems(ArrayList<EntityItem> drops) {
@@ -301,10 +362,27 @@ public class InventoryBaubles implements IInventory {
     }
 
     public void syncSlotToClients(int slot) {
+        syncSlotToClients(slot, false);
+    }
+
+    /**
+     * Sends the slots whose stack was modified in place (NBT, damage or size) to the clients. Without this the
+     * client keeps showing and ticking the bauble as it was when equipped.
+     */
+    public void syncModifiedStacks() {
+        for (int slot = 0; slot < stackList.length; slot++) {
+            if (!ItemStack.areItemStacksEqual(stackList[slot], syncedStacks[slot])) {
+                syncSlotToClients(slot, true);
+            }
+        }
+    }
+
+    private void syncSlotToClients(int slot, boolean modifiedInPlace) {
         try {
             final EntityPlayer entityPlayer = this.player.get();
             if (entityPlayer instanceof EntityPlayerMP playerMP && !entityPlayer.worldObj.isRemote) {
-                PacketHandler.sendToTracking(new PacketSyncBauble(playerMP, slot), playerMP, true);
+                syncedStacks[slot] = ItemStack.copyItemStack(stackList[slot]);
+                PacketHandler.sendToTracking(new PacketSyncBauble(playerMP, slot, modifiedInPlace), playerMP, true);
             }
         } catch (Exception e) {
             e.printStackTrace();

@@ -41,6 +41,10 @@ public class EventHandlerEntity {
 				}
 			}
 
+			if (!player.worldObj.isRemote) {
+				baubles.syncModifiedStacks();
+			}
+
 		}
 
 	}

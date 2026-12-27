@@ -23,6 +23,7 @@ public class EventHandlerNetwork {
 		if (side == Side.SERVER) {
 			// Apply all baubles
             InventoryBaubles baubles = PlayerHandler.getPlayerBaubles(event.player);
+            baubles.returnDisplacedStacks(event.player);
             baubles.returnItemsInHiddenSlots();
             PacketHandler.INSTANCE.sendTo(new PacketSyncAllBauble(event.player), ((EntityPlayerMP) event.player));
 			for (int i = 0; i < baubles.getSizeInventory(); i++) {
@@ -37,6 +38,14 @@ public class EventHandlerNetwork {
 
     @SubscribeEvent
     public void playerChangedDim(PlayerEvent.PlayerChangedDimensionEvent event) {
+        if (event.player instanceof EntityPlayerMP playerMP) {
+            PacketHandler.INSTANCE.sendTo(new PacketSyncAllBauble(playerMP), playerMP);
+        }
+    }
+
+    @SubscribeEvent
+    public void playerRespawned(PlayerEvent.PlayerRespawnEvent event) {
+        // Respawning in another dimension unloads the client's world, and its copy of the baubles with it.
         if (event.player instanceof EntityPlayerMP playerMP) {
             PacketHandler.INSTANCE.sendTo(new PacketSyncAllBauble(playerMP), playerMP);
         }

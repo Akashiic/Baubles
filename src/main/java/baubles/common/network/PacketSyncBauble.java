@@ -21,10 +21,17 @@ public class PacketSyncBauble implements IMessage, IMessageHandler<PacketSyncBau
 	int slot;
 	int playerId;
 	ItemStack bauble = null;
+	// The same bauble with new data, not a bauble being equipped or unequipped.
+	boolean modifiedInPlace;
 
 	public PacketSyncBauble() {}
 
 	public PacketSyncBauble(EntityPlayer player, int slot) {
+		this(player, slot, false);
+	}
+
+	public PacketSyncBauble(EntityPlayer player, int slot, boolean modifiedInPlace) {
+		this.modifiedInPlace = modifiedInPlace;
 		this.slot = slot;
 		this.bauble = PlayerHandler.getPlayerBaubles(player).getStackInSlot(slot);
 		this.playerId = player.getEntityId();
@@ -32,16 +39,18 @@ public class PacketSyncBauble implements IMessage, IMessageHandler<PacketSyncBau
 
 	@Override
 	public void toBytes(ByteBuf buffer) {
-		buffer.writeByte(slot);
+		buffer.writeShort(slot);
 		buffer.writeInt(playerId);
+		buffer.writeBoolean(modifiedInPlace);
 		PacketBuffer pb = new PacketBuffer(buffer);
 		try { pb.writeItemStackToBuffer(bauble); } catch (IOException ignored) {}
 	}
 
 	@Override
 	public void fromBytes(ByteBuf buffer) {
-		slot = buffer.readByte();
+		slot = buffer.readUnsignedShort();
 		playerId = buffer.readInt();
+		modifiedInPlace = buffer.readBoolean();
 		PacketBuffer pb = new PacketBuffer(buffer);
 		try { bauble = pb.readItemStackFromBuffer(); } catch (IOException ignored) {}
 	}
@@ -52,7 +61,16 @@ public class PacketSyncBauble implements IMessage, IMessageHandler<PacketSyncBau
 		if (world == null) return null;
 		Entity e = world.getEntityByID(message.playerId);
 		if (e instanceof EntityPlayer player) {
-            PlayerHandler.getPlayerBaubles(player).setInventorySlotContents(message.slot, message.bauble);
+            InventoryBaubles baubles = PlayerHandler.getPlayerBaubles(player);
+            if (message.slot >= baubles.getSizeInventory()) return null;
+            ItemStack current = baubles.getStackInSlot(message.slot);
+            if (message.modifiedInPlace && current != null && message.bauble != null
+                    && current.getItem() == message.bauble.getItem()) {
+                // No onUnequipped and onEquipped for a bauble that stays on.
+                baubles.stackList[message.slot] = message.bauble;
+            } else {
+                baubles.setInventorySlotContents(message.slot, message.bauble);
+            }
 		}
 		return null;
 	}
